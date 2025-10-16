@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Day 1 Activity: Real-Time Pitch Board</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fb;
+        }
+        /* Custom scrollbar for pitch feed */
+        #pitch-feed::-webkit-scrollbar {
+            width: 8px;
+        }
+        #pitch-feed::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1;
+            border-radius: 4px;
+        }
+        #pitch-feed::-webkit-scrollbar-track {
+            background-color: #f1f5f9;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-4 sm:p-8">
+
+    <div id="app-container" class="max-w-4xl mx-auto">
+        <h1 class="text-3xl font-bold text-gray-800 mb-2">Day 1: The Core Personnel Story Pitch</h1>
+        <p class="text-gray-600 mb-6">Craft your best 30-second elevator pitch incorporating: **What we do** (Staffing Solutions), **Our Differentiator** (Organically grown since 2013), and the **Workforce Solutions Provider** mandate.</p>
+
+        <!-- Loading Indicator -->
+        <div id="loading" class="text-center p-6 bg-white rounded-lg shadow-md text-blue-600 font-semibold">
+            Loading application and signing in user...
+        </div>
+
+        <!-- Submission Form (Visible after Auth) -->
+        <div id="submission-area" class="bg-white p-6 rounded-lg shadow-xl mb-8 hidden">
+            <h2 class="text-xl font-semibold text-gray-700 mb-4 border-b pb-2">Your Pitch Submission</h2>
+            <textarea id="pitch-input" rows="4" maxlength="500" placeholder="Write your compelling 30-second elevator pitch here..." class="w-full p-3 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 transition duration-150"></textarea>
+            <div class="flex justify-between items-center mt-3">
+                <span id="char-count" class="text-sm text-gray-500">Max 500 characters.</span>
+                <button id="submit-pitch" class="px-6 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition duration-200 shadow-md disabled:bg-gray-400">
+                    Submit My Pitch
+                </button>
+            </div>
+            <p id="pitch-status" class="mt-3 text-sm hidden"></p>
+        </div>
+
+        <!-- Shared Pitches Display -->
+        <div id="feed-area" class="mt-8">
+            <h2 class="text-xl font-semibold text-gray-700 mb-4 border-b pb-2">Peer Pitches (Read-Only)</h2>
+            <div id="pitch-feed" class="space-y-4 max-h-[60vh] overflow-y-auto p-2">
+                <!-- Pitches will be loaded here -->
+            </div>
+            <p id="empty-state" class="text-gray-500 italic p-4 text-center hidden">Be the first to submit an elevator pitch!</p>
+        </div>
+    </div>
+
+    <!-- Firebase SDK Imports and Initialization -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, addDoc, onSnapshot, collection, query, serverTimestamp, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Set Firebase logging level (Helpful for debugging)
+        setLogLevel('Debug');
+
+        // --- PUBLIC FIREBASE CONFIGURATION (Using your provided keys) ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyAT7K5MO_b4_4Opn5hMGOVQspNrvgRWM2g",
+            authDomain: "bdm-pitch-board.firebaseapp.com",
+            projectId: "bdm-pitch-board",
+        };
+        // -----------------------------------------------------------------
+
+        let db;
+        let auth;
+        let userId = null;
+
+        // --- DOM Elements ---
+        const loadingEl = document.getElementById('loading');
+        const submissionAreaEl = document.getElementById('submission-area');
+        const pitchInputEl = document.getElementById('pitch-input');
+        const submitButtonEl = document.getElementById('submit-pitch');
+        const pitchStatusEl = document.getElementById('pitch-status');
+        const pitchFeedEl = document.getElementById('pitch-feed');
+        const emptyStateEl = document.getElementById('empty-state');
+        const charCountEl = document.getElementById('char-count');
+
+        // --- Utility Functions ---
+
+        // Firebase Initialization and Authentication
+        async function initializeFirebase() {
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // Use signInAnonymously since we don't have the initialAuthToken
+                const userCredential = await signInAnonymously(auth);
+                userId = userCredential.user.uid;
+                
+                // Once authenticated, update UI and start listening
+                loadingEl.classList.add('hidden');
+                submissionAreaEl.classList.remove('hidden');
+                setupPitchListener();
+
+            } catch (error) {
+                console.error("Firebase Initialization/Auth Error:", error);
+                loadingEl.textContent = "Error loading application. Please check Firebase rules or configuration.";
+                loadingEl.classList.add('text-red-600');
+            }
+        }
+
+        // Add a new pitch to Firestore
+        async function addPitch(pitchText) {
+            if (!db || !userId) {
+                console.error("Database or User ID not ready.");
+                return;
+            }
+
+            try {
+                submitButtonEl.disabled = true;
+                submitButtonEl.textContent = 'Submitting...';
+                pitchStatusEl.classList.add('hidden');
+
+                // Using the simple '/pitches' collection matching your public rules
+                const pitchesCollectionRef = collection(db, 'pitches');
+
+                await addDoc(pitchesCollectionRef, {
+                    userId: userId,
+                    pitch: pitchText,
+                    timestamp: serverTimestamp()
+                });
+
+                pitchStatusEl.textContent = 'Pitch submitted successfully! You can refine it and submit again.';
+                pitchStatusEl.classList.remove('hidden');
+                pitchStatusEl.classList.add('text-green-600');
+                pitchInputEl.value = ''; // Clear input after submission
+
+            } catch (error) {
+                console.error("Error adding document: ", error);
+                pitchStatusEl.textContent = 'Error submitting pitch. Please check console for details.';
+                pitchStatusEl.classList.remove('hidden');
+                pitchStatusEl.classList.add('text-red-600');
+            } finally {
+                submitButtonEl.disabled = false;
+                submitButtonEl.textContent = 'Submit My Pitch';
+            }
+        }
+
+        // Real-time listener for all pitches
+        function setupPitchListener() {
+            if (!db) return;
+
+            // Using the simple '/pitches' collection
+            const pitchesCollectionRef = collection(db, 'pitches');
+            const q = query(pitchesCollectionRef);
+
+            onSnapshot(q, (snapshot) => {
+                const pitches = [];
+                snapshot.forEach((doc) => {
+                    pitches.push({ id: doc.id, ...doc.data() });
+                });
+
+                // Sort in memory by timestamp (descending)
+                pitches.sort((a, b) => (b.timestamp?.toMillis() || 0) - (a.timestamp?.toMillis() || 0));
+
+                renderPitches(pitches);
+            }, (error) => {
+                console.error("Error listening to pitches:", error);
+                pitchFeedEl.innerHTML = `<p class="text-red-500">Error loading pitches: ${error.message}</p>`;
+            });
+        }
+
+        // Render pitches to the UI
+        function renderPitches(pitches) {
+            pitchFeedEl.innerHTML = '';
+
+            if (pitches.length === 0) {
+                emptyStateEl.classList.remove('hidden');
+                return;
+            }
+
+            emptyStateEl.classList.add('hidden');
+
+            pitches.forEach(pitchDoc => {
+                const pitchEl = document.createElement('div');
+                pitchEl.className = 'p-4 bg-gray-50 border border-gray-200 rounded-lg shadow-sm';
+
+                // Display Pitch Content
+                const contentEl = document.createElement('p');
+                contentEl.className = 'text-gray-800 italic mb-3 leading-relaxed';
+                contentEl.textContent = pitchDoc.pitch;
+                pitchEl.appendChild(contentEl);
+
+                // Display User ID and Timestamp
+                const authorEl = document.createElement('p');
+                // Display the first 10 chars of the anonymized UID
+                const authorId = pitchDoc.userId ? pitchDoc.userId.substring(0, 10) + '...' : 'Anonymous';
+                const timeString = pitchDoc.timestamp ? new Date(pitchDoc.timestamp.toMillis()).toLocaleString() : 'Just now';
+
+                authorEl.className = 'text-xs text-gray-500 border-t pt-2 mt-2';
+                authorEl.innerHTML = `<span class="font-medium text-gray-700">Author ID: ${authorId}</span><br>Submitted: ${timeString}`;
+                pitchEl.appendChild(authorEl);
+
+                pitchFeedEl.appendChild(pitchEl);
+            });
+        }
+
+        // --- Event Listeners ---
+        submitButtonEl.addEventListener('click', () => {
+            const pitch = pitchInputEl.value.trim();
+            if (pitch.length > 10 && pitch.length <= 500) {
+                addPitch(pitch);
+            } else {
+                pitchStatusEl.textContent = 'Pitch must be between 10 and 500 characters.';
+                pitchStatusEl.classList.remove('hidden');
+                pitchStatusEl.classList.add('text-red-600');
+            }
+        });
+
+        pitchInputEl.addEventListener('input', () => {
+            const currentLength = pitchInputEl.value.length;
+            charCountEl.textContent = `Characters: ${currentLength} / 500`;
+            pitchStatusEl.classList.add('hidden'); // Clear status on edit
+        });
+
+        // Initialize the app
+        window.onload = initializeFirebase;
+    </script>
+</body>
+</html>
