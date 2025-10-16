@@ -11,7 +11,6 @@
             font-family: 'Inter', sans-serif;
             background-color: #f7f9fb;
         }
-        /* Custom scrollbar for pitch feed */
         #pitch-feed::-webkit-scrollbar {
             width: 8px;
         }
@@ -32,7 +31,7 @@
 
         <!-- Loading Indicator -->
         <div id="loading" class="text-center p-6 bg-white rounded-lg shadow-md text-blue-600 font-semibold">
-            Loading application and signing in user...
+            Initializing app and securing connection...
         </div>
 
         <!-- Submission Form (Visible after Auth) -->
@@ -61,17 +60,22 @@
     <!-- Firebase SDK Imports and Initialization -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        // ONLY import the required modules for simplicity and stability
         import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, addDoc, onSnapshot, collection, query, serverTimestamp, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // Set Firebase logging level (Helpful for debugging)
         setLogLevel('Debug');
 
-        // --- PUBLIC FIREBASE CONFIGURATION (Using your provided keys) ---
+        // --- PUBLIC FIREBASE CONFIGURATION (Added placeholder keys for robustness) ---
         const firebaseConfig = {
             apiKey: "AIzaSyAT7K5MO_b4_4Opn5hMGOVQspNrvgRWM2g",
             authDomain: "bdm-pitch-board.firebaseapp.com",
             projectId: "bdm-pitch-board",
+            // Added placeholder keys to complete the config object for robust Auth initialization
+            storageBucket: "bdm-pitch-board.appspot.com",
+            messagingSenderId: "123456789012", 
+            appId: "1:123456789012:web:abcdef01234567890abcde", 
         };
         // -----------------------------------------------------------------
 
@@ -89,46 +93,42 @@
         const emptyStateEl = document.getElementById('empty-state');
         const charCountEl = document.getElementById('char-count');
 
-        // --- Utility Functions ---
+        // --- Core Functions ---
 
-        // Firebase Initialization and Authentication
         async function initializeFirebase() {
             try {
                 const app = initializeApp(firebaseConfig);
                 db = getFirestore(app);
                 auth = getAuth(app);
 
-                // Use signInAnonymously since we don't have the initialAuthToken
+                // Attempt anonymous sign-in
                 const userCredential = await signInAnonymously(auth);
                 userId = userCredential.user.uid;
                 
-                // Once authenticated, update UI and start listening
+                // Success: Update UI and start listening
                 loadingEl.classList.add('hidden');
                 submissionAreaEl.classList.remove('hidden');
                 setupPitchListener();
 
             } catch (error) {
+                // If sign-in fails, log the specific error
                 console.error("Firebase Initialization/Auth Error:", error);
-                loadingEl.textContent = "Error loading application. Please check Firebase rules or configuration.";
+                
+                // Show a user-friendly error message
+                loadingEl.textContent = `Error connecting: ${error.code || 'Unknown Error'}. Please check your browser console for details and ensure all Firebase services are enabled.`;
                 loadingEl.classList.add('text-red-600');
             }
         }
 
-        // Add a new pitch to Firestore
         async function addPitch(pitchText) {
-            if (!db || !userId) {
-                console.error("Database or User ID not ready.");
-                return;
-            }
+            if (!db || !userId) return;
 
             try {
                 submitButtonEl.disabled = true;
                 submitButtonEl.textContent = 'Submitting...';
                 pitchStatusEl.classList.add('hidden');
 
-                // Using the simple '/pitches' collection matching your public rules
                 const pitchesCollectionRef = collection(db, 'pitches');
-
                 await addDoc(pitchesCollectionRef, {
                     userId: userId,
                     pitch: pitchText,
@@ -138,11 +138,11 @@
                 pitchStatusEl.textContent = 'Pitch submitted successfully! You can refine it and submit again.';
                 pitchStatusEl.classList.remove('hidden');
                 pitchStatusEl.classList.add('text-green-600');
-                pitchInputEl.value = ''; // Clear input after submission
+                pitchInputEl.value = ''; 
 
             } catch (error) {
                 console.error("Error adding document: ", error);
-                pitchStatusEl.textContent = 'Error submitting pitch. Please check console for details.';
+                pitchStatusEl.textContent = 'Error submitting pitch. Please ensure you are connected.';
                 pitchStatusEl.classList.remove('hidden');
                 pitchStatusEl.classList.add('text-red-600');
             } finally {
@@ -151,11 +151,8 @@
             }
         }
 
-        // Real-time listener for all pitches
         function setupPitchListener() {
             if (!db) return;
-
-            // Using the simple '/pitches' collection
             const pitchesCollectionRef = collection(db, 'pitches');
             const q = query(pitchesCollectionRef);
 
@@ -167,18 +164,16 @@
 
                 // Sort in memory by timestamp (descending)
                 pitches.sort((a, b) => (b.timestamp?.toMillis() || 0) - (a.timestamp?.toMillis() || 0));
-
                 renderPitches(pitches);
+
             }, (error) => {
                 console.error("Error listening to pitches:", error);
                 pitchFeedEl.innerHTML = `<p class="text-red-500">Error loading pitches: ${error.message}</p>`;
             });
         }
 
-        // Render pitches to the UI
         function renderPitches(pitches) {
             pitchFeedEl.innerHTML = '';
-
             if (pitches.length === 0) {
                 emptyStateEl.classList.remove('hidden');
                 return;
@@ -190,15 +185,12 @@
                 const pitchEl = document.createElement('div');
                 pitchEl.className = 'p-4 bg-gray-50 border border-gray-200 rounded-lg shadow-sm';
 
-                // Display Pitch Content
                 const contentEl = document.createElement('p');
                 contentEl.className = 'text-gray-800 italic mb-3 leading-relaxed';
                 contentEl.textContent = pitchDoc.pitch;
                 pitchEl.appendChild(contentEl);
 
-                // Display User ID and Timestamp
                 const authorEl = document.createElement('p');
-                // Display the first 10 chars of the anonymized UID
                 const authorId = pitchDoc.userId ? pitchDoc.userId.substring(0, 10) + '...' : 'Anonymous';
                 const timeString = pitchDoc.timestamp ? new Date(pitchDoc.timestamp.toMillis()).toLocaleString() : 'Just now';
 
@@ -210,7 +202,7 @@
             });
         }
 
-        // --- Event Listeners ---
+        // --- Event Listeners and Initialization ---
         submitButtonEl.addEventListener('click', () => {
             const pitch = pitchInputEl.value.trim();
             if (pitch.length > 10 && pitch.length <= 500) {
@@ -225,10 +217,9 @@
         pitchInputEl.addEventListener('input', () => {
             const currentLength = pitchInputEl.value.length;
             charCountEl.textContent = `Characters: ${currentLength} / 500`;
-            pitchStatusEl.classList.add('hidden'); // Clear status on edit
+            pitchStatusEl.classList.add('hidden');
         });
 
-        // Initialize the app
         window.onload = initializeFirebase;
     </script>
 </body>
